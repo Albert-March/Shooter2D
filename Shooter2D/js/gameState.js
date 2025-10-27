@@ -13,6 +13,7 @@ class gameState extends Phaser.Scene{
         this.load.image('bg2','background_frontal.png');
         this.load.image('bullet','spr_bullet_0.png');
         this.load.image('enemyBullet','spr_enemy_bullet_0.png');
+        this.load.image('score','spr_score_0.png');
 
         this.load.spritesheet('nave','naveAnim.png',
         {frameWidth:16,frameHeight:24});
@@ -25,6 +26,12 @@ class gameState extends Phaser.Scene{
 
         this.load.spritesheet('armor','spr_armor.png',
         {frameWidth:66,frameHeight:28});
+
+        this.load.spritesheet('powerUp1','spr_power_up1.png',
+        {frameWidth:16,frameHeight:16});
+
+        this.load.spritesheet('powerUp2','spr_power_up2.png',
+        {frameWidth:16,frameHeight:16});
     }
 	create()
     {// Pintamos los assets en pantalla
@@ -36,21 +43,35 @@ class gameState extends Phaser.Scene{
         this.nave = this.physics.add.sprite(config.width/2,config.height*0.95,'nave').setScale(1);
         this.nave.body.setCollideWorldBounds(true);
 
+        this.nave.health = gamePrefs.MAX_VIDAS;
+        this.nave.score = gamePrefs.INITIAL_SCORE;
+
         this.armor = this.add.sprite(8, 8, 'armor', 4).setOrigin(0,0).setScale(0.5).setScrollFactor(0).setDepth(9999);
+        this.score = this.add.sprite(90, 8, 'score', 4).setOrigin(0,0).setScale(0.5).setScrollFactor(0).setDepth(9999);
+
+        this.scoreText = this.add.text(config.width - 8, 8, this.nave.score, 
+            {
+                fontFamily: 'Arial, Helvetica, sans-serif', 
+                fontSize: '8px', fontStyle: 'bold',
+                color: '#ffffff'
+            }
+        ).setOrigin(1, 0).setScrollFactor(0).setDepth(9999).setStroke('#000', 3).setShadow(0, 2, '#000', 2, true, false);
 
         this.loadAnimations();
 
         this.loadPools();
 
         this.nave.anims.play('idle');
-
-        this.nave.health = gamePrefs.MAX_VIDAS;
-        this.nave.score = gamePrefs.INITIAL_SCORE;
+        
+        //PowerUp1Effect
+        this.autoFireEvent = null;
+        this.autoFireRate  = 150;
 
         this.cursores = this.input.keyboard.createCursorKeys();
 
         //this.shootEnemyBullet();
 
+        /*
         this.cursores.space.on
         (
             'down',
@@ -61,6 +82,19 @@ class gameState extends Phaser.Scene{
             },
             this
         );
+        */
+        
+        this.cursores.space.on
+        (
+            'down', 
+            function () 
+            {
+                if (!this.autoFireEvent) 
+                    this.createBullet();
+            }, 
+            this
+        );
+
 
         this.time.addEvent
         (
@@ -92,49 +126,115 @@ class gameState extends Phaser.Scene{
             null,
             this
         );
-
-        this.physics.add.overlap(
-        this.powerUpPool,
-        this.bulletPrefab,
-        this.collectPowerUp,
-        null,
-        this
-    );
+        this.physics.add.overlap
+        (
+            this.nave, 
+            this.powerUp1Pool, 
+            this.takePowerUp1, 
+            null, 
+            this
+        );
+        this.physics.add.overlap
+        (
+            this.nave, 
+            this.powerUp2Pool, 
+            this.takePowerUp2, 
+            null, 
+            this
+        );
     }
 
-    createPowerUp(_x, _y, _type = 1)
-    {
-        // Buscar uno libre en la pool
-        let _pu = this.powerUpPool.getFirst(false);
+    updateScoreText() {
+        this.scoreText.setText(this.nave.score);
+    }
 
-        if (!_pu)
-        {
-            // Crear nuevo y meter en la pool
-            _pu = new powerUp(this, _x, _y, 'armor'); // usamos el sheet 'armor' que ya cargas
-            this.powerUpPool.add(_pu);
+    createPowerUp1(_x, _y) {
+    // Buscar uno inactivo en la pool
+    var _powerUp1 = this.powerUp1Pool.getFirst(false);
+
+    if(!_powerUp1) { // No hay powerUp1 en la pool
+        console.log('create powerUp1');
+        _powerUp1 = new powerUp1Prefab(this, _x, _y);
+        _powerUp1.setOrigin(0.5, 1).setScale(0.8);
+
+        // Meter en la pool
+        this.powerUp1Pool.add(_powerUp1);
+    } else { // Reciclar
+        console.log('reciclo powerUp1');
+
+        // Activar
+        _powerUp1.setActive(true).setVisible(true);
+
+        // Reposicionar
+        _powerUp1.body.reset(_x, _y);
+        //_powerUp1.play('powerUp1Anim', true);
+    }
+    // Velocidad de caída
+    _powerUp1.body.setVelocityY(gamePrefs.POWER_UP_SPEED);
+    }
+
+    createPowerUp2(_x, _y) {
+    var _powerUp2 = this.powerUp2Pool.getFirst(false);
+
+    if(!_powerUp2) {
+        console.log('create powerUp2');
+        _powerUp2 = new powerUp2Prefab(this, _x, _y);
+        _powerUp2.setOrigin(0.5, 1).setScale(0.8);
+
+        this.powerUp2Pool.add(_powerUp2);
+    } else {
+        console.log('reciclo powerUp2');
+
+        _powerUp2.setActive(true).setVisible(true);
+
+        _powerUp2.body.reset(_x, _y);
+        //_powerUp2.play('powerUp2Anim', true);
+    }
+    _powerUp2.body.setVelocityY(gamePrefs.POWER_UP_SPEED);
+    }
+
+    startAutoFire10s() {
+        var self = this;
+
+        // Si ya estaba activo, lo reiniciamos
+        if (this.autoFireEvent) {
+            this.autoFireEvent.remove(false);
+            this.autoFireEvent = null;
         }
-        else
-        {
-            // Reciclar
-            _pu.setActive(true);
-            _pu.body.reset(_x, _y);
-        }
 
-        // Guardar su tipo y aspecto visual
-        _pu.type = _type;
+        // Evento que dispara cada X ms
+        this.autoFireEvent = this.time.addEvent({
+            delay: this.autoFireRate,
+            callback: function () { self.createBullet(); },
+            callbackScope: this,
+            loop: true
+        });
 
-        // Usamos frames distintos como “icono” por tipo
-        // (elige los que te gusten del spritesheet 'armor')
-        if (_type === 1) {
-            _pu.setTexture('armor', 0);
-        } else {
-            _pu.setTexture('armor', 3);
-        }
+        // Lo paramos a los 10 segundos
+        this.time.delayedCall(10000, function () {
+            if (self.autoFireEvent) {
+                self.autoFireEvent.remove(false);
+                self.autoFireEvent = null;
+            }
+        }, [], this);
+    }
 
-        _pu.setOrigin(0.5, 1);
+   takePowerUp1(_nave, _powerUp1) {
+        // aplica efecto del PU1 aquí si quieres
+        _powerUp1.setActive(false).setVisible(false);
+        _powerUp1.body.stop();
+        _powerUp1.body.reset(-300, -300);
 
-        // Que caiga hacia abajo suavemente
-        _pu.body.setVelocityY(gamePrefs.ENEMY_SPEED * 0.6);
+        this.startAutoFire10s();
+    }
+
+    takePowerUp2(_nave, _powerUp2) {
+        this.nave.health = gamePrefs.MAX_VIDAS;
+        this.armor.setFrame(this.nave.health);
+
+        _powerUp2.setActive(false).setVisible(false);
+        _powerUp2.body.stop();
+        _powerUp2.body.reset(-300, -300);
     }
 
     killEnemy(_bullet, _enemy)
@@ -166,13 +266,17 @@ class gameState extends Phaser.Scene{
                 console.log("¡Drop!");
                 var typeProbability = Phaser.Math.Between(1, 100);
                 if (typeProbability <= 50) { //PowerUp 1
+                    this.createPowerUp1(_enemy.x, _enemy.y);
 
                 }else{ //PowerUp 2
-
+                    this.createPowerUp2(_enemy.x, _enemy.y);
                 }
             } else {
                 console.log("No hay drop");
             }
+            //Score
+            this.nave.score += 100;
+            this.updateScoreText();
 
             //Eliminar el enemigo
             _enemy.setActive(false);
@@ -250,6 +354,20 @@ class gameState extends Phaser.Scene{
             showOnStart: true,
             hideOnComplete:true
         });
+        this.anims.create(
+        {
+            key:'powerUp1Anim',
+            frames:this.anims.generateFrameNumbers('powerUp1',{start:0,end:1}),
+            frameRate:10,
+            repeat:-1,
+        });
+        this.anims.create(
+        {
+            key:'powerUp2Anim',
+            frames:this.anims.generateFrameNumbers('powerUp2',{start:0,end:1}),
+            frameRate:10,
+            repeat:-1,
+        });
     }
 
     loadPools()
@@ -266,8 +384,11 @@ class gameState extends Phaser.Scene{
         //Pool de explosiones
         this.explosionPool = this.add.group();
 
-        //Pool de powerUps
-         this.powerUpPool = this.physics.add.group();
+        //Pool de powerUp1
+         this.powerUp1Pool = this.physics.add.group();
+
+         //Pool de powerUp2
+         this.powerUp2Pool = this.physics.add.group();
     }
 
     createBullet()
@@ -364,23 +485,6 @@ class gameState extends Phaser.Scene{
         //Le doy velocidad a al enemy
         _enemy.body.setVelocityY(gamePrefs.ENEMY_SPEED);
 
-        /*this.time.addEvent
-        (
-            {
-                delay:3*1000,
-                callback: ()=>{
-                    this.enemyPool.getChildren().forEach((enemy) => {
-                        if (enemy && enemy.active) 
-                        {
-                            this.createEnemyBullet(enemy);
-                        }
-                    });
-                },
-                callbackScope:this,
-                loop:true //repeat: -1
-            }
-        );
-        */
        _enemy.nextShotAt = this.time.now + Phaser.Math.Between(1000, 3000);
     }
 

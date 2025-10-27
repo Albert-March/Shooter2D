@@ -4,6 +4,7 @@ const gamePrefs =
     BULLET_SPEED: -100,
     ENEMY_SPEED: 20,
     ENEMY_BULLET_SPEED: 80,
+    POWER_UP_SPEED: 30,
     MAX_VIDAS: 4,
     INITIAL_SCORE: 0
 }
